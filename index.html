@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Focal length match</title>
+<meta name="claude:search" content="A photo tool for real estate and interior photographers. Load photos, correct lens distortion, leaning walls and stretched edges, then reframe to a common 35mm focal length or match the view of medium and large format cameras such as 6x7 and 4x5. Shows a large photo viewer on neutral grey with lens controls beside it. Also a lens correction, field of view or crop factor tool.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1d1d);--ink:light-dark(#161616,#f1f1f1);--dim:light-dark(#595959,#b0b0b0);--line:light-dark(#d2d2d2,#454545);--soft:light-dark(#ededed,#303030);--red:light-dark(#c62a17,#ff7a63);--on:light-dark(#fff,#1d1d1d);--card:light-dark(#777,#565656)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Helvetica Neue",Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px}
+button,select,input{font:inherit;color:inherit}button,select,input[type=number]{min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 14px}
+button{cursor:pointer;font-weight:500}button:hover{background:var(--soft)}button:disabled{opacity:.45;cursor:default}
+.go{background:var(--ink);color:var(--bg);border-color:var(--ink)}.go:hover{background:var(--ink);opacity:.85}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--red);cursor:pointer;touch-action:pan-y}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font:600 24px/1.1 "Barlow Semi Condensed",Barlow,Arial,sans-serif;margin:0 auto 0 0}
+#stage{background:var(--card);display:grid;grid-template-rows:minmax(0,1fr) auto;position:relative}
+#box{position:relative;overflow:hidden;margin:16px}
+#pic{position:absolute;inset:0;margin:auto;display:block;box-shadow:0 2px 14px #0005}
+#over{position:absolute;touch-action:none;overflow:visible}#over.tool{cursor:crosshair}
+#over text{font:600 15px "Barlow Semi Condensed",Arial,sans-serif;fill:#fff;paint-order:stroke;stroke:#000a;stroke-width:4px}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 16px 14px}
+.seg{display:flex;border-radius:4px;overflow:hidden;border:1px solid var(--line)}.seg button{border:0;border-radius:0;flex:1}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#msg{flex:1 1 200px;color:#fff;background:#262626;border-radius:4px;padding:10px 12px;font-size:15px}
+#strip{display:flex;gap:8px;overflow-x:auto;padding:0 16px 14px}#strip button{flex:none;padding:0;height:62px;border:3px solid transparent;background:none;overflow:hidden}#strip button[aria-pressed=true]{border-color:#fff}#strip img{height:100%;display:block}
+.drop::after{content:"Drop photos to open them";position:absolute;inset:0;display:grid;place-items:center;background:#000a;color:#fff;font-size:24px}
+#grid[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header><h1>Focal length match</h1>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<button id="undo" disabled>Undo</button><button id="reset">Reset</button><button id="open" class="go">Open photos</button></header>
+<main id="stage"><div id="box"><canvas id="pic"></canvas><svg id="over"></svg></div>
+<div><div id="bar"><div class="seg" role="group" aria-label="View"><button id="vres" aria-pressed="true">Result</button><button id="vorig" aria-pressed="false">Original</button></div><button id="grid" aria-pressed="false">Grid</button><button id="done" class="go" hidden>Apply</button><button id="cancel" hidden>Cancel</button><div id="msg" role="status"></div></div><div id="strip" hidden></div></div></main>
+<style>
+#panel{overflow-y:auto;border-left:1px solid var(--line);padding:4px 18px 24px}
+section{padding:16px 0;border-bottom:1px solid var(--line)}section:last-child{border:0}
+h2{font:600 19px/1.2 "Barlow Semi Condensed",Barlow,Arial,sans-serif;margin:0 0 10px}
+p{margin:8px 0 0;font-size:15px;color:var(--dim)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 84px;align-items:center;margin-top:8px}.row label{font-weight:500}.row input[type=range]{grid-column:1/-1}.row input[type=number]{padding:0 8px;text-align:right}
+.ends{grid-column:1/-1;display:flex;justify-content:space-between;font-size:14px;color:var(--dim);margin-top:-2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.two>*,.two select,.wide{width:100%}.two select{padding:0 8px}
+#fs{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin-top:10px}
+#fs button{padding:0;font:600 20px "Barlow Semi Condensed",Arial,sans-serif}#fs button.no{color:var(--dim);border-style:dashed;font-weight:400}#fs button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:var(--on)}
+#big{font:600 52px/1 "Barlow Semi Condensed",Arial,sans-serif;margin:14px 0 2px;color:var(--ink)}#big small{font-size:22px}
+@media(max-width:860px){html,body{height:auto}body{display:block}#stage{position:sticky;top:0;z-index:2}#box{height:34vh;margin:10px}#bar{padding:0 10px 10px}#msg{flex-basis:100%;font-size:14px;padding:7px 10px}#strip{padding:0 10px 10px}#strip button{height:48px}#panel{border:0;overflow:visible}}
+</style>
+<aside id="panel" aria-label="Lens controls">
+<section><h2>Match this focal length</h2>
+<select id="fmt" class="wide" aria-label="Camera format"></select>
+<div id="fs" role="group" aria-label="Common focal lengths"></div>
+<div id="big"></div><p id="eq" style="margin:0"></p>
+<div class="row"><label for="focal">Focal length, mm</label><input type="number" id="focal" step="0.5"><input type="range" id="focal-r" aria-label="Focal length" step="0.005"></div>
+<div class="two"><label>Picture shape<select id="shape"><option value="photo">Same as photo</option><option value="format">Same as format</option></select></label>
+<label>If too wide<select id="edge"><option value="stay">Stay inside photo</option><option value="white">White edges</option><option value="black">Black edges</option><option value="mirror">Mirrored edges</option></select></label></div>
+</section>
+<section><h2>Photo was taken at</h2>
+<div class="row" style="margin:0"><label for="f35">35mm equivalent, mm</label><input type="number" id="f35" min="8" max="200" step="0.5"></div><p id="src"></p></section>
+<section><h2>Distortion</h2>
+<div class="two" style="margin:0 0 4px"><button id="tcurve">Trace a curve</button><button id="tvert">Trace two walls</button></div>
+<div id="sliders"></div></section>
+<section><h2>Save</h2>
+<div class="two" style="margin-top:0"><label>Size<select id="size"><option value="0">Full detail</option><option value="2048">2048 px long edge</option><option value="3000">3000 px long edge</option><option value="4000">4000 px long edge</option></select></label>
+<label>Quality<select id="quality"><option value="0.95">Best JPEG</option><option value="0.85">Smaller JPEG</option><option value="png">PNG</option></select></label></div>
+<p id="px"></p>
+<button id="save" class="go wide" style="margin-top:10px">Save photo</button>
+<div id="many" hidden><div class="two"><button id="copy">Copy lens settings to all</button><button id="zip">Save all as zip</button></div><p>Copies the format, focal length, lens curve and edge stretch. Tilt and roll stay with each photo.</p></div>
+</section></aside>
+<script src="lens.js"></script><script src="render.js"></script>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),n1=x=>String(Math.round(x*10)/10),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const SL=[['curve','Lens curve','Fix pincushion','Fix barrel',-100,100,.1],['curve2','Wavy (moustache) curve','','',-100,100,.1],['pitch','Leaning walls, °','Camera tilted down','Camera tilted up',-25,25,.1],['roll','Level, °','','',-15,15,.1],['relax','Relax stretched edges, %','Straight lines','Natural shapes',0,100,1]];
+$('sliders').innerHTML=SL.map(([k,l,a,b,lo,hi,st])=>`<div class="row"><label for="${k}">${l}</label><input type="number" id="${k}" min="${lo}" max="${hi}" step="${st}"><input type="range" id="${k}-r" aria-label="${l}" min="${lo}" max="${hi}" step="${st}">${a?`<div class="ends"><span>${a}</span><span>${b}</span></div>`:''}</div>`).join('');
+$('fmt').innerHTML=['35mm','Medium format','Large format'].map(g=>`<optgroup label="${g}">${Lens.formats.filter(f=>f.group===g).map(f=>`<option value="${f.id}">${f.name}</option>`).join('')}</optgroup>`).join('');
+
+const photos=[];let cur=null,view='result',tool=null,pts=[],drag=-1,grid=false,busy=false,note='',R,loadId=0;
+try{R=new Renderer($('pic'))}catch{$('msg').textContent='This browser can’t draw the photo because WebGL 2 is off. Try a current version of Chrome, Edge, Safari or Firefox.'}
+const S=()=>cur.set;
+const range=()=>{const d=Lens.diag(Lens.format(S().fmt))/Lens.D35;return[12*d,85*d]};
+
+function push(){const j=JSON.stringify(S());if(cur.hist.at(-1)!==j){cur.hist.push(j);if(cur.hist.length>80)cur.hist.shift()}$('undo').disabled=cur.hist.length<2}
+function change(o,commit=true){Object.assign(S(),o);note='';if(commit)push();paint()}
+
+function paint(){
+ if(!cur||!R||!cur.w||busy)return;
+ const s=S(),r=Lens.solve(cur.w,cur.h,s),g=Lens.format(s.fmt),[lo,hi]=range();
+ // controls
+ $('fmt').value=s.fmt;$('shape').value=s.shape;$('edge').value=s.edge;
+ for(const k of[...SL.map(a=>a[0]),'focal','f35'])if(document.activeElement!==$(k))$(k).value=n1(s[k]);
+ for(const[k]of SL)$(k+'-r').value=s[k];
+ const fr=$('focal-r');fr.min=Math.log2(lo);fr.max=Math.log2(hi);fr.value=Math.log2(s.focal);fr.setAttribute('aria-valuetext',n1(s.focal)+' mm');
+ $('focal').min=Math.floor(lo);$('focal').max=Math.ceil(hi);
+ $('fs').innerHTML=g.f.map(f=>`<button data-f="${f}" class="${f<r.wide*.995?'no':''}" aria-pressed="${Math.abs(f-s.focal)<.05}" ${f<r.wide*.995?'title="Wider than this photo"':''}>${f}</button>`).join('');
+ $('big').innerHTML=`${n1(r.focal)}<small> mm on ${esc(g.name)}</small>`;
+ $('eq').textContent=`${s.fmt==='35'?'':`Like ${n1(r.eq35)} mm on 35mm. `}${Math.round(r.angle)}° across.`;
+ const[W,H]=outSize(r,cur);const up=W>r.width*1.02;
+ $('px').textContent=`${W} × ${H} px, ${n1(W*H/1e6)} megapixels${up?`. Enlarged from ${r.width} × ${r.height} px of real detail.`:''}`;
+ $('src').textContent=cur.src;
+ $('vres').setAttribute('aria-pressed',view==='result');$('vorig').setAttribute('aria-pressed',view!=='result');$('grid').setAttribute('aria-pressed',grid);$('grid').hidden=view!=='result';
+ $('done').hidden=$('cancel').hidden=!tool;$('done').disabled=tool==='curve'?pts.length<3:pts.length<4;
+ $('msg').textContent=tool==='curve'?'Click three or more points along an edge that should be straight. Pick a long one near the side of the photo.':tool==='vert'?`Click the top and bottom of one upright, then of a second one. ${pts.length} of 4 placed.`:note||(r.limited?`This photo can’t show ${n1(s.focal)} mm cleanly. Showing its widest clean frame, ${n1(r.focal)} mm.`:r.gap?`Wider than the photo. Its widest clean frame is ${n1(r.wide)} mm, so the edges are filled in.`:view==='result'?`Widest clean frame here: ${n1(r.wide)} mm.`:'The red frame is what your result keeps. White frames are the other focal lengths.');
+ // picture
+ const b=$('box'),bw=b.clientWidth,bh=b.clientHeight,orig=view!=='result',asp=orig?cur.w/cur.h:r.F.ex/r.F.ey,cw=Math.max(1,Math.min(bw,bh*asp)),ch=cw/asp,dpr=Math.min(devicePixelRatio||1,2);
+ const c=$('pic'),o=$('over'),plain={...Lens.defaults,f35:s.f35,focal:s.f35};
+ R.draw(orig?Lens.frame(cur.w,cur.h,plain,s.f35):r.F,orig?'black':s.edge,Math.round(cw*dpr),Math.round(ch*dpr));
+ c.style.width=cw+'px';c.style.height=ch+'px';
+ o.style.cssText=`left:${(bw-cw)/2}px;top:${(bh-ch)/2}px;width:${cw}px;height:${ch}px;pointer-events:${tool?'auto':'none'}`;
+ o.setAttribute('viewBox',`0 0 ${cw} ${ch}`);o.setAttribute('class',tool?'tool':'');
+ let h='';
+ if(!orig&&grid)for(let i=1;i<12;i++)h+=`<path d="M${cw*i/12} 0V${ch}M0 ${ch*i/12}H${cw}" stroke="#fff" stroke-opacity=".6"/><path d="M${cw*i/12+1} 0V${ch}M0 ${ch*i/12+1}H${cw}" stroke="#000" stroke-opacity=".35"/>`;
+ if(orig&&!tool){
+  const path=f=>Lens.border(Lens.frame(cur.w,cur.h,s,f)).map((p,i)=>(i?'L':'M')+(p.x*cw).toFixed(1)+' '+(p.y*ch).toFixed(1)).join('')+'Z';
+  let last=-99;
+  for(const f of g.f)if(f>=r.wide*.995&&Math.abs(f-r.focal)>.6){const q=Lens.toPhoto(Lens.frame(cur.w,cur.h,s,f),-1,1);h+=`<path d="${path(f)}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="3"/><path d="${path(f)}" fill="none" stroke="#fff" stroke-width="1.3"/>`;if(q.x*cw-last>30){h+=`<text x="${q.x*cw+6}" y="${q.y*ch+18}">${f}</text>`;last=q.x*cw}}
+  h+=`<path d="M0 0H${cw}V${ch}H0Z${path(r.focal)}" fill="#000" fill-opacity=".35" fill-rule="evenodd"/><path d="${path(r.focal)}" fill="none" stroke="#e5331d" stroke-width="3"/>`}
+ if(tool){const q=pts.map(p=>[p.x*cw,p.y*ch]),L=(tool==='curve'?[q]:[q.slice(0,2),q.slice(2)]);
+  for(const l of L)if(l.length>1)h+=`<path d="M${l.map(a=>a.join(' ')).join('L')}" fill="none" stroke="#000" stroke-width="4" stroke-opacity=".5"/><path d="M${l.map(a=>a.join(' ')).join('L')}" fill="none" stroke="#ff5a43" stroke-width="2"/>`;
+  h+=q.map(a=>`<circle cx="${a[0]}" cy="${a[1]}" r="8" fill="#e5331d44" stroke="#fff" stroke-width="2"/><circle cx="${a[0]}" cy="${a[1]}" r="1.5" fill="#fff"/>`).join('')}
+ o.innerHTML=h;
+}
+function outSize(r,p){let W=r.width,H=r.height;const t=+$('size').value;let k=t?t/Math.max(W,H):1;k=Math.min(k,16000/Math.max(W,H));return[Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k))]}
+
+// photos
+async function decode(p){return createImageBitmap(p.blob,{imageOrientation:'from-image'})}
+async function select(p){
+ const id=++loadId;tool=null;pts=[];
+ try{const im=await decode(p);if(id!==loadId){im.close();return}R.load(im);p.w=im.width;p.h=im.height;im.close();cur=p;$('undo').disabled=p.hist.length<2;strip();paint()}
+ catch{note='';$('msg').textContent=`${p.name} can’t be opened here. Export it as JPEG first; RAW and TIFF files aren’t supported.`;const i=photos.indexOf(p);if(i>=0&&p!==cur)photos.splice(i,1);strip()}
+}
+async function thumb(p){try{const im=await decode(p),k=124/im.height,c=document.createElement('canvas');p.w=im.width;p.h=im.height;c.width=im.width*k;c.height=124;c.getContext('2d').drawImage(im,0,0,c.width,124);im.close();p.th=c.toDataURL('image/jpeg',.7);strip()}catch{}}
+function strip(){$('strip').hidden=$('many').hidden=photos.length<2;$('strip').innerHTML=photos.map((p,i)=>`<button data-i="${i}" aria-pressed="${p===cur}" title="${esc(p.name)}" aria-label="${esc(p.name)}">${p.th?`<img src="${p.th}" alt="">`:'…'}</button>`).join('')}
+async function add(files){
+ if(!R||busy)return;const fresh=[];if(photos.length===1&&photos[0].sample)photos.length=0;
+ const keep=cur?{fmt:S().fmt,shape:S().shape,edge:S().edge}:{};
+ for(const f of files){
+  const e=Lens.exif(await f.slice(0,262144).arrayBuffer()),f35=e.f35||24,d=Lens.diag(Lens.format(keep.fmt))/Lens.D35;
+  const p={name:f.name,blob:f,known:!!e.f35,set:{...Lens.defaults,...keep,f35,focal:Math.round(f35*d)},hist:[]};
+  const cam=[e.camera,e.lens].filter(Boolean).join(', ');
+  p.src=e.f35?`Read from the file${cam?`: ${cam}`:''}${e.focal&&Math.abs(e.focal-e.f35)>.6?`, ${n1(e.focal)} mm lens`:''}.`:`${e.focal?`The file says ${n1(e.focal)} mm but not the sensor size. `:'The file has no focal length. '}24 is a guess, so enter the right 35mm equivalent.`;
+  p.hist.push(JSON.stringify(p.set));photos.push(p);fresh.push(p)}
+ if(!fresh.length)return;await select(fresh[0]);for(const p of fresh)await thumb(p)}
+
+// events
+$('open').onclick=()=>$('file').click();$('file').onchange=e=>{add([...e.target.files]);e.target.value=''};
+const st=$('stage');st.ondragover=e=>{e.preventDefault();st.classList.add('drop')};st.ondragleave=e=>{if(!st.contains(e.relatedTarget))st.classList.remove('drop')};st.ondrop=e=>{e.preventDefault();st.classList.remove('drop');add([...e.dataTransfer.files].filter(f=>f.type.startsWith('image/')||/\.jpe?g$/i.test(f.name)))};
+$('strip').onclick=e=>{const b=e.target.closest('button');if(b&&!busy)select(photos[b.dataset.i])};
+const on=(id,fn)=>$(id).addEventListener('click',()=>cur&&!busy&&fn());
+on('undo',()=>{if(cur.hist.length>1){cur.hist.pop();cur.set=JSON.parse(cur.hist.at(-1));note='';$('undo').disabled=cur.hist.length<2;paint()}});
+on('reset',()=>change({curve:0,curve2:0,pitch:0,roll:0,relax:0,fmt:'35',focal:Math.round(S().f35),shape:'photo',edge:'stay'}));
+on('vres',()=>{view='result';tool=null;paint()});on('vorig',()=>{view='orig';paint()});on('grid',()=>{grid=!grid;paint()});
+$('fmt').onchange=e=>{const a=Lens.diag(Lens.format(S().fmt)),b=Lens.format(e.target.value);change({fmt:b.id,focal:Math.round(S().focal*Lens.diag(b)/a)})};
+$('fs').onclick=e=>{const b=e.target.closest('button');if(b){change({focal:+b.dataset.f});$('fs').querySelector(`[data-f="${b.dataset.f}"]`)?.focus()}};
+for(const k of['shape','edge'])$(k).onchange=e=>change({[k]:e.target.value});
+$('focal-r').oninput=e=>{const f=2**e.target.value;change({focal:f<100?Math.round(f*2)/2:Math.round(f)},false)};$('focal-r').onchange=push;
+for(const[k,,,,lo,hi]of SL){$(k+'-r').oninput=e=>change({[k]:+e.target.value},false);$(k+'-r').onchange=push;num(k,()=>[lo,hi])}
+num('focal',range);num('f35',()=>[8,200]);
+function num(k,lim){const el=$(k);el.oninput=()=>{const v=parseFloat(el.value),[a,b]=lim();if(cur&&v>=a-.01&&v<=b+.01)change({[k]:v},false)};el.onchange=()=>{const v=parseFloat(el.value),[a,b]=lim();if(isFinite(v))S()[k]=clamp(v,a,b);el.value=n1(S()[k]);if(k==='f35'){cur.known=true;cur.src='Entered by you.'}push();paint()}}
+$('size').onchange=paint;
+
+// tracing, always on the original so points stay on the photo
+const start=t=>{tool=t;pts=[];view='orig';paint()};on('tcurve',()=>start('curve'));on('tvert',()=>start('vert'));
+on('cancel',()=>{tool=null;view='result';paint()});
+on('done',()=>{const t=tool;tool=null;view='result';
+ if(t==='curve'){const c=Lens.fitCurve(cur.w,cur.h,pts,S()),bad=Math.abs(c)>=99.9;if(bad)paint();else change({curve:c});note=bad?'Those points don’t follow one bent edge. Try again with points on a single line.':`Lens curve set to ${n1(c)}. Turn on the grid to check it.`}
+ else{const v=Lens.fitVerticals(cur.w,cur.h,pts,S());if(v)change(v);note=v?`Walls straightened: tilt ${n1(v.pitch)}°, level ${n1(v.roll)}°.`:'Those lines don’t look like two uprights. Try again, top then bottom on each wall.'}
+ paint()});
+const at=e=>{const b=$('over').getBoundingClientRect();return{x:clamp((e.clientX-b.left)/b.width,0,1),y:clamp((e.clientY-b.top)/b.height,0,1),b}};
+$('over').onpointerdown=e=>{if(!tool)return;const p=at(e);drag=pts.findIndex(q=>Math.hypot((q.x-p.x)*p.b.width,(q.y-p.y)*p.b.height)<16);if(drag<0){if(tool==='vert'&&pts.length>3)return;pts.push({x:p.x,y:p.y});drag=pts.length-1}$('over').setPointerCapture(e.pointerId);paint()};
+$('over').onpointermove=e=>{if(drag<0||!tool)return;const p=at(e);pts[drag]={x:p.x,y:p.y};paint()};
+$('over').onpointerup=$('over').onpointercancel=()=>{drag=-1};
+
+// saving
+const blob=(c,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('size')),q==='png'?'image/png':'image/jpeg',q==='png'?undefined:+q));
+const fname=p=>`${p.name.replace(/\.[^.]+$/,'')}-${{'35':'35mm','44':'44x33','645':'6x45','66':'6x6','67':'6x7','69':'6x9','45':'4x5','57':'5x7','810':'8x10'}[p.set.fmt]}-${n1(Lens.solve(p.w,p.h,p.set).focal)}mm.${$('quality').value==='png'?'png':'jpg'}`;
+async function render(p){const r=Lens.solve(p.w,p.h,p.set),[W,H]=outSize(r,p);return blob(R.image(r.F,p.set.edge,W,H),$('quality').value)}
+async function give(filename,data){
+ if(self.claude?.use){const d=await claude.use('downloads');if(!d)throw{code:'unavailable'};await d.save({filename,data})}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}}
+const fail=e=>({declined:'Save cancelled.',rate_limited:'Another save is still open. Finish it, then try again.',host_unavailable:'This app can’t save files. Open the page in a web browser to save.',unavailable:'Saving isn’t available in this view. Open the page in a web browser while signed in.'}[e?.code]||'The photo couldn’t be saved. Try a smaller size.');
+async function work(fn){busy=true;$('save').disabled=$('zip').disabled=true;try{note=await fn()}catch(e){note=fail(e)}busy=false;$('save').disabled=$('zip').disabled=false;const n=note;await select(cur);note=n;paint()}
+on('save',()=>work(async()=>{const f=fname(cur),b=await render(cur);$('msg').textContent='Saving…';await give(f,b);return`Saved ${f}.`}));
+on('copy',()=>{const{fmt,focal,shape,edge,curve,curve2,relax,f35}=S();for(const p of photos)if(p!==cur){Object.assign(p.set,{fmt,focal,shape,edge,curve,curve2,relax});if(!p.known){p.set.f35=f35;p.src='Copied from another photo. Check that it is right.'}p.hist.push(JSON.stringify(p.set))}note=`Copied to ${photos.length-1} other photo${photos.length>2?'s':''}.`;paint()});
+on('zip',()=>work(async()=>{const items=[],used={};for(const[i,p]of photos.entries()){$('msg').textContent=`Preparing ${i+1} of ${photos.length}…`;const im=await decode(p);R.load(im);p.w=im.width;p.h=im.height;im.close();let f=fname(p);if(used[f])f=f.replace(/(\.\w+)$/,`-${++used[f]}$1`);else used[f]=1;items.push([f,await render(p)])}
+ $('msg').textContent='Saving…';await give('matched-photos.zip',await zip(items));return`Saved ${items.length} photos.`}));
+const CT=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n});
+async function zip(items){const parts=[],dir=[];let at=0;for(const[name,b]of items){const u=new Uint8Array(await b.arrayBuffer()),nm=new TextEncoder().encode(name);let c=-1;for(let i=0;i<u.length;i++)c=CT[(c^u[i])&255]^(c>>>8);c=~c>>>0;
+ const hd=(cd)=>{const v=new DataView(new ArrayBuffer(cd?46:30));let o=0;const w2=x=>{v.setUint16(o,x,true);o+=2},w4=x=>{v.setUint32(o,x,true);o+=4};w4(cd?0x02014b50:0x04034b50);if(cd)w2(20);w2(20);w2(0x800);w2(0);w2(0);w2(33);w4(c);w4(u.length);w4(u.length);w2(nm.length);w2(0);if(cd){w2(0);w2(0);w2(0);w4(0);w4(at)}return v};
+ dir.push(hd(1),nm);parts.push(hd(0),nm,b);at+=30+nm.length+u.length}
+ const e=new DataView(new ArrayBuffer(22)),ds=dir.reduce((a,x)=>a+x.byteLength,0);e.setUint32(0,0x06054b50,true);e.setUint16(8,items.length,true);e.setUint16(10,items.length,true);e.setUint32(12,ds,true);e.setUint32(16,at,true);return new Blob([...parts,...dir,e],{type:'application/zip'})}
+
+// start on the sample room, unless the viewer has already opened something
+const boxSize=new ResizeObserver(()=>paint());boxSize.observe($('box'));
+const h=self.claude?.hot;h?.snapshot(()=>({v:1,sample:photos.find(p=>p.sample)?.set}));
+async function boot(d){if(!R)return;try{const b=await(await fetch('room.jpg')).blob();if(photos.length)return;
+ const p={name:'sample-room.jpg',blob:b,known:true,sample:true,src:'A computer-made sample room, 17 mm with barrel distortion and a slight downward tilt. Open your own photos to replace it.',set:{...Lens.defaults,f35:17,focal:24,curve:24,pitch:-5,roll:1.2,...(d?.sample||{})},hist:[]};p.hist.push(JSON.stringify(p.set));photos.push(p);await select(p)}catch{$('msg').textContent='Open a photo to begin.'}}
+h?.ready?h.ready(boot):boot(h?.data);
+}</script></body></html>
