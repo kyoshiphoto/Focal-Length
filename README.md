@@ -1,6 +1,6 @@
 # Focal length match
 
-A browser app for real estate and interior photographs. It corrects lens distortion, then reframes a photo to match a common 35mm focal length or the view of a medium or large format camera. Photos are processed in the browser and are not uploaded.
+A browser app for real estate and interior photographs. It corrects lens distortion, then changes the focal length by moving the camera virtually, matching common 35mm, medium format and large format lenses. Photos are processed in the browser and are not uploaded.
 
 ## Run it
 
@@ -10,30 +10,38 @@ python3 -m http.server 8000
 
 Open http://localhost:8000 in a current version of Chrome, Edge, Safari or Firefox. There is nothing to install or build.
 
+The first camera move downloads about 47 MB (the depth model and its runtime), which the browser can then keep.
+
 ## What it does
 
-- **Focal length:** 14 to 50 mm presets on 35mm, plus a slider. Focal length is read from the photo's EXIF data when it is there.
-- **Formats:** 44 × 33 digital, 6 × 4.5, 6 × 6, 6 × 7, 6 × 9, 4 × 5, 5 × 7 and 8 × 10, each with its own common lenses.
+- **Focal length with a camera move:** the camera moves virtually so the subject keeps its size while the perspective changes, as when you step back and zoom in. "Stay put" crops instead.
+- **Generated areas:** floors, walls and ceilings are extended in correct perspective from the same photo. Smaller gaps are filled with matching pieces. "Show generated" marks them, and a black and white mask can be saved for retouching, for example with Photoshop's Generative Fill.
+- **Formats:** 35mm, 44 x 33 digital, 6 x 4.5, 6 x 6, 6 x 7, 6 x 9, 4 x 5, 5 x 7 and 8 x 10, each with its own common lenses.
+- **Shift:** up to 10% up, down or sideways.
 - **Distortion:** barrel, pincushion and moustache curves, leaning walls, level, and stretched wide-angle edges.
-- **Tracing:** click along a bent edge, or along two walls, and the correction is worked out.
+- **Focal length detection:** read from EXIF, or worked out from the corners of the room when missing.
+- **Reset** on every control and section.
 - **Saving:** JPEG or PNG, one photo or all of them as a zip.
 
 ## Limits
 
-- A longer focal length is a crop, so it has fewer pixels. The app shows how many are left.
-- A photo holds nothing beyond its own edges. Going wider fills with white, black or mirrored edges.
-- The camera position can't change, so near and far objects keep their relative sizes.
+- Thin objects such as stool legs and taps can bend or break up in larger moves. Small steps look best.
+- Generated areas are plausible, not real. Check them before using a photo to represent a property.
+- Outlines are worked out on a map 1400 px wide, so they are softer than the rest of a very large export.
 - RAW and TIFF files are not supported. Saved files do not keep camera metadata.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `lens.js` | Formats, lens geometry, tracing and EXIF reading. No page code. |
-| `render.js` | Draws the corrected photo with WebGL 2. Repeats the geometry in `lens.js` as a shader. |
+| `lens.js` | Formats, lens geometry, shift, tracing and EXIF reading. No page code. |
+| `move.js` | Surfaces, room calibration, camera move and fill. No page code. |
+| `engine.js` | Background worker that runs the depth model and `move.js` |
+| `render.js` | Draws the result with WebGL 2. Repeats the geometry in `lens.js` as a shader. |
 | `index.html` | Interface and saving |
+| `model/` | Depth Anything V2 Small, 8-bit, in two parts (Apache 2.0), and ONNX Runtime Web 1.22.0 (MIT) |
 | `room.jpg` | Computer-made sample room, 17 mm with known distortion |
 | `test/` | Geometry tests, run with `node --test` |
 | `tools/sample-room.c` | Program that rendered the sample room |
 
-`lens.js` is separate so a standalone app or Photoshop plugin can reuse it. Change the geometry in `render.js` at the same time.
+`lens.js` and `move.js` are separate so a standalone app or Photoshop plugin can reuse them. Change the lens geometry in `render.js` at the same time.

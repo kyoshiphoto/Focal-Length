@@ -19,7 +19,7 @@ const Lens = (() => {
   const diag = f => Math.hypot(f.w, f.h);
 
   // Settings a photo carries. curve > 0 straightens barrel, curve < 0 straightens pincushion.
-  const defaults = { f35: 24, curve: 0, curve2: 0, pitch: 0, roll: 0, relax: 0, fmt: '35', focal: 24, shape: 'photo', edge: 'stay' };
+  const defaults = { f35: 24, curve: 0, curve2: 0, pitch: 0, roll: 0, relax: 0, shiftX: 0, shiftY: 0, fmt: '35', focal: 24, shape: 'photo', edge: 'generate', move: true, pivot: 75 };
 
   const k = s => [-s.curve / 400, -s.curve2 / 600];
 
@@ -41,21 +41,27 @@ const Lens = (() => {
     }
     const d = s.relax / 100, H = Math.atan(ex), S = (d + 1) / (d + Math.cos(H));
     const [k1, k2] = k(s);
-    return { w, h, ex, ey, d, scale: S * Math.sin(H) / ex, shift: Math.tan(s.pitch * RAD),
+    return { w, h, ex, ey, d, scale: S * Math.sin(H) / ex, shift: Math.tan(s.pitch * RAD) + (s.shiftY || 0) / 50 * ey, shx: (s.shiftX || 0) / 50 * ex,
       cp: Math.cos(s.pitch * RAD), sp: Math.sin(s.pitch * RAD), cr: Math.cos(s.roll * RAD), sr: Math.sin(s.roll * RAD),
       f: s.f35 / (D35 / 2), k1, k2, rmax: rMax(k1, k2) };
   }
 
-  // Output position (-1..1, y up) to photo position (0..1, y down). The shader in render.js is the same maths.
-  function toPhoto(F, u, v) {
-    const x = u * F.ex * F.scale, y = v * F.ey * F.scale + F.shift, d = F.d;
+  // Output position (-1..1, y up) to a direction from the photo's camera, as x/z and y/z.
+  function ray(F, u, v) {
+    const x = u * F.ex * F.scale + F.shx, y = v * F.ey * F.scale + F.shift, d = F.d;
     const q = x * x / ((d + 1) * (d + 1)), dis = Math.max(0, q * q * d * d - (q + 1) * (q * d * d - 1));
     const c = (-q * d + Math.sqrt(dis)) / (q + 1), S = (d + 1) / (d + c);
     const X = x / S, Y = y / S, Z = c;
     const y1 = Y * F.cp - Z * F.sp, z1 = Y * F.sp + Z * F.cp;
     const x2 = X * F.cr - y1 * F.sr, y2 = X * F.sr + y1 * F.cr;
-    if (z1 < .02) return { x: 9, y: 9, ok: false };
-    let px = x2 / z1 * F.f, py = y2 / z1 * F.f;
+    return z1 < .02 ? null : [x2 / z1, y2 / z1];
+  }
+
+  // Output position to photo position (0..1, y down). The shader in render.js is the same maths.
+  function toPhoto(F, u, v) { const m = ray(F, u, v); return m ? bend(F, m[0] * F.f, m[1] * F.f) : { x: 9, y: 9, ok: false }; }
+
+  // Straight-line position, in half-diagonals, to where the lens put it in the photo.
+  function bend(F, px, py) {
     const r = Math.hypot(px, py), rc = Math.min(r, F.rmax), m = (1 + F.k1 * rc * rc + F.k2 * rc ** 4) * (r > 0 ? rc / r : 1);
     px *= m; py *= m;
     const hd = Math.hypot(F.w, F.h) / 2, X0 = .5 + px * hd / F.w, Y0 = .5 - py * hd / F.h;
@@ -82,11 +88,12 @@ const Lens = (() => {
   }
 
   function solve(w, h, s) {
-    const wide = widest(w, h, s), limited = s.edge === 'stay' && s.focal < wide * .999;
+    const wide = widest(w, h, s), limited = s.edge === 'stay' && !s.move && s.focal < wide * .999;
     const focal = limited ? wide : s.focal, F = frame(w, h, s, focal), g = format(s.fmt);
-    const fpx = F.f * Math.hypot(w, h) / 2;
-    return { F, focal, wide, limited, gap: s.edge !== 'stay' && s.focal < wide * .999,
-      eq35: focal * D35 / diag(g), angle: 2 * Math.atan(F.ex) / RAD,
+    const eq35 = focal * D35 / diag(g), zoom = s.move ? eq35 / s.f35 : 1; // a moved camera keeps the subject at full size
+    const fpx = F.f * Math.hypot(w, h) / 2 * Math.max(zoom, zoom ** .5);
+    return { F, focal, wide, limited, gap: !limited && s.focal < wide * .999,
+      eq35, angle: 2 * Math.atan(F.ex) / RAD,
       width: Math.round(2 * F.ex * fpx), height: Math.round(2 * F.ey * fpx) };
   }
 
@@ -168,6 +175,23 @@ const Lens = (() => {
     return out;
   }
 
-  return { D35, formats, format, diag, defaults, frame, toPhoto, border, widest, solve, fitCurve, fitVerticals, exif };
+  /* What the virtual camera needs. The photo is laid flat on a grid `g` times as wide as itself, so that straightened
+     corners fit. Returns null when the picture needs no move and nothing generated. */
+  function camera(w, h, s) {
+    const r = solve(w, h, s), F = r.F, ratio = s.move ? r.eq35 / s.f35 : 1;
+    if (Math.abs(ratio - 1) < .004 && !(r.gap && s.edge === 'generate')) return null;
+    const [k1, k2] = k(s), hd = Math.hypot(w, h) / 2;
+    let g = 1; for (const p of [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: .5, y: 0 }, { x: 0, y: .5 }]) { const q = undistort(w, h, p, k1, k2); if (q) g = Math.max(g, Math.abs(q[0]) * hd / (w / 2), Math.abs(q[1]) * hd / (h / 2)); }
+    g = Math.min(g, 1.5);
+    const f = s.f35 / D35 * 2 * hd / w / g, m = [];
+    for (let i = 0; i <= 24; i++) { const t = -1 + i / 12; m.push(ray(F, t, 1), ray(F, t, -1), ray(F, 1, t), ray(F, -1, t)); }
+    if (m.some(q => !q)) return null;
+    const xs = m.map(q => q[0] * f), ys = m.map(q => -q[1] * f), pad = .004;
+    return { r, ratio, g, f, dir: [F.sp * F.sr, -F.sp * F.cr, F.cp], horizon: Math.tan(s.pitch * RAD) * f,
+      view: { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad } };
+  }
+
+  return { D35, formats, format, diag, defaults, frame, toPhoto, bend, camera, border, widest, solve, fitCurve, fitVerticals, exif };
 })();
+globalThis.Lens = Lens;
 if (typeof module !== 'undefined') module.exports = Lens;
