@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Focal length match</title>
-<meta name="claude:search" content="A photo tool for real estate and interior photographers. Load photos, correct lens distortion and leaning walls, then change the focal length: the camera moves virtually so the framing stays similar, and newly visible areas are generated. Matches 35mm, medium and large format lenses, with lens shift. Shows a large photo viewer on neutral grey with lens controls beside it. Also a lens correction, field of view or crop factor tool.">
+<meta name="claude:search" content="A photo tool for real estate and interior photographers. Load photos, correct lens distortion and leaning walls, then change the focal length: the camera moves virtually so the framing stays similar, and newly visible areas are filled from other photos of the room or generated. Matches 35mm, medium and large format lenses, with lens shift. Shows a large photo viewer on neutral grey with lens controls beside it. Also a lens correction, field of view or crop factor tool.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap" rel="stylesheet">
 <style>
@@ -66,6 +66,25 @@ p{margin:8px 0 0;font-size:15px;color:var(--dim)}
 <div id="pivrow"><div class="row"><label for="pivot">Keep same size, %</label><button class="rs" data-reset="pivot" aria-label="Reset subject distance">Reset</button><input type="number" id="pivot" min="0" max="100" step="1"><input type="range" id="pivot-r" aria-label="Distance that keeps its size" min="0" max="100" step="1"><div class="ends"><span>Far wall</span><span>Closest object</span></div></div>
 <button id="tpick" class="wide" style="margin-top:6px">Pick the subject in the photo</button></div>
 <div id="shifts"></div></section>
+<style>
+#alist{display:grid;gap:6px;margin-top:10px}.ang{display:grid;grid-template-columns:26px 60px minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:4px;padding:5px}.ang.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.ang>button:first-child{padding:0;min-height:44px;border:0;font:600 19px "Barlow Semi Condensed",Arial,sans-serif}.ang img{width:60px;height:42px;object-fit:cover;display:block;background:var(--soft)}.ang b{display:block;font-weight:500;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ang span{font-size:14px;color:var(--dim);line-height:1.2;display:block}
+#plan{display:block;width:100%;margin-top:10px;background:var(--soft);border-radius:4px;touch-action:none;cursor:crosshair}#plan text{font:600 14px "Barlow Semi Condensed",Arial,sans-serif;fill:var(--dim)}#plan .n{fill:var(--ink);font-size:17px}
+#gal{width:min(1100px,94vw);height:min(820px,90vh);padding:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#gal[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}#gal::backdrop{background:#000a}
+#gal header{padding:12px 16px}#gal h2{margin:0 auto 0 0}#gal input{min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 12px;width:190px}
+#gg{overflow-y:auto;padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;align-content:start}#gg button{padding:0;text-align:left;overflow:hidden;border:3px solid transparent;background:var(--soft);position:relative}#gg button[aria-pressed=true]{border-color:var(--red)}#gg button[aria-pressed=true]::after{content:"Selected";position:absolute;top:0;right:0;background:var(--red);color:var(--on);font-size:14px;padding:2px 8px}#gg i{display:block;aspect-ratio:3/2;background:center/cover no-repeat var(--line)}#gg span{display:block;padding:6px 8px;font-size:14px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<section><div class="hd"><h2>Other angles of this room</h2><button class="rs" id="areset" aria-label="Remove all other angles">Reset</button></div>
+<input type="file" id="afile" accept="image/*" multiple hidden><input type="file" id="adir" webkitdirectory multiple hidden>
+<div class="two" style="margin-top:0"><button id="aadd">Add photos</button><button id="afolder">Open a folder</button></div>
+<button id="aback" class="wide" style="margin-top:8px" hidden>Back to the folder</button>
+<p id="ahelp">Hidden areas are filled with real pixels from these photos first. Photos taken a step or two to the side or behind work best. Nothing is uploaded.</p>
+<div id="alist"></div>
+<div id="planbox" hidden><div class="hd" style="margin:12px 0 0"><b style="font-weight:500">Where each photo looks</b><button class="rs" id="preset" aria-label="Reset arrows">Reset</button></div>
+<div class="seg" role="group" aria-label="Direction names"><button id="pm0" aria-pressed="true">Left / right</button><button id="pm1" aria-pressed="false">North / south</button></div>
+<svg id="plan" viewBox="0 0 320 260" role="img" aria-label="Room seen from above, with an arrow for each photo"></svg>
+<label style="display:block;margin-top:8px"><span id="pwho"></span><select id="pface" class="wide"></select></label>
+<p>Drag on the plan to draw the arrow: start where you stood and pull toward what you were facing.</p></div>
+</section>
 <section><div class="hd"><h2>Photo was taken at</h2><button class="rs" data-reset="f35" aria-label="Reset photo focal length">Reset</button></div>
 <div class="row" style="margin:0;grid-template-columns:minmax(0,1fr) 84px"><label for="f35">35mm equivalent, mm</label><input type="number" id="f35" min="8" max="200" step="0.5"></div><p id="src"></p></section>
 <section><div class="hd"><h2>Distortion</h2><button class="rs" data-reset="curve curve2 pitch roll relax" aria-label="Reset distortion section">Reset</button></div>
@@ -78,6 +97,7 @@ p{margin:8px 0 0;font-size:15px;color:var(--dim)}
 <button id="save" class="go wide" style="margin-top:10px">Save photo</button>
 <button id="mask" class="wide" style="margin-top:8px">Save mask of generated areas</button><div id="many" hidden><div class="two"><button id="copy">Copy lens settings to all</button><button id="zip">Save all as zip</button></div><p>Copies the format, focal length, camera move, lens curve and edge stretch. Shift, tilt and roll stay with each photo.</p></div>
 </section></aside>
+<dialog id="gal" aria-labelledby="galt"><header><h2 id="galt">Choose other angles</h2><input id="gfind" type="search" placeholder="Find by name" aria-label="Find by name"><button id="gno">Cancel</button><button id="gyes" class="go" disabled>Add</button></header><div id="gg"></div></dialog>
 <script src="lens.js"></script><script src="render.js"></script>
 <script>{
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),n1=x=>String(Math.round(x*10)/10),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -116,7 +136,7 @@ function paint(){
  $('done').hidden=!tool||tool==='pick';$('cancel').hidden=!tool;$('done').disabled=tool==='curve'?pts.length<3:pts.length<4;
  const mv=view==='result'?moved(cur,r):null,made=mv&&mv.gen?mv.made:0,wants=Lens.camera(cur.w,cur.h,s);
  $('show').hidden=view!=='result'||!wants;$('show').setAttribute('aria-pressed',show);$('mask').disabled=!wants;
- $('msg').textContent=tool==='pick'?'Click the thing that should stay the same size, such as the front of the island.':tool==='curve'?'Click three or more points along an edge that should be straight. Pick a long one near the side of the photo.':tool==='vert'?`Click the top and bottom of one upright, then of a second one. ${pts.length} of 4 placed.`:note||(view==='result'&&wants?(engineState?engineState:!mv?'Moving the camera…':!mv.gen?'Generating missing areas…':`${s.move?(wants.ratio>1?'Camera moved back. ':wants.ratio<1?'Camera moved closer. ':''):''}${n1(made*100)}% of the picture is generated.${made>.17?' That is a big change, so check outlines closely.':''}`):r.limited?`This photo can’t show ${n1(s.focal)} mm cleanly. Showing its widest clean frame, ${n1(r.focal)} mm.`:r.gap?`Wider than the photo. Its widest clean frame is ${n1(r.wide)} mm, so the edges are filled in.`:view==='result'?(s.move?'This matches the original focal length. Pick another to move the camera.':`Widest clean frame here: ${n1(r.wide)} mm.`):s.move?'Original photo.':'The red frame is what your result keeps. White frames are the other focal lengths.');
+ $('msg').textContent=tool==='pick'?'Click the thing that should stay the same size, such as the front of the island.':tool==='curve'?'Click three or more points along an edge that should be straight. Pick a long one near the side of the photo.':tool==='vert'?`Click the top and bottom of one upright, then of a second one. ${pts.length} of 4 placed.`:note||(view==='result'&&wants?(engineState?engineState:!mv?'Moving the camera…':!mv.gen?'Generating missing areas…':`${s.move?(wants.ratio>1?'Camera moved back. ':wants.ratio<1?'Camera moved closer. ':''):''}${mv.real?`${n1(mv.real*100)}% comes from other angles and `:''}${n1(made*100)}% ${mv.real?'':'of the picture '}is generated.${show?(mv.real?' Blue is from other angles, red is generated.':' Red is generated.'):''}${made>.17?' That is a big change, so check outlines closely.':''}`):r.limited?`This photo can’t show ${n1(s.focal)} mm cleanly. Showing its widest clean frame, ${n1(r.focal)} mm.`:r.gap?`Wider than the photo. Its widest clean frame is ${n1(r.wide)} mm, so the edges are filled in.`:view==='result'?(s.move?'This matches the original focal length. Pick another to move the camera.':`Widest clean frame here: ${n1(r.wide)} mm.`):s.move?'Original photo.':'The red frame is what your result keeps. White frames are the other focal lengths.');
  // picture
  const b=$('box'),bw=b.clientWidth,bh=b.clientHeight,orig=view!=='result',asp=orig?cur.w/cur.h:r.F.ex/r.F.ey,cw=Math.max(1,Math.min(bw,bh*asp)),ch=cw/asp,dpr=Math.min(devicePixelRatio||1,2);
  const c=$('pic'),o=$('over'),plain={...Lens.defaults,f35:s.f35,focal:s.f35};
@@ -142,7 +162,7 @@ function outSize(r,p){let W=r.width,H=r.height;const t=+$('size').value;let k=t?
 async function decode(p){return createImageBitmap(p.blob,{imageOrientation:'from-image'})}
 async function select(p){
  const id=++loadId;tool=null;pts=[];
- try{const im=await decode(p);if(id!==loadId){im.close();return}use(p,im);cur=p;p.f0??=p.set.f35;$('undo').disabled=p.hist.length<2;strip();paint()}
+ try{const im=await decode(p);if(id!==loadId){im.close();return}use(p,im);cur=p;p.f0??=p.set.f35;$('undo').disabled=p.hist.length<2;strip();alist();paint()}
  catch{note='';$('msg').textContent=`${p.name} can’t be opened here. Export it as JPEG first; RAW and TIFF files aren’t supported.`;const i=photos.indexOf(p);if(i>=0&&p!==cur)photos.splice(i,1);strip()}
 }
 async function thumb(p){try{const im=await decode(p),k=124/im.height,c=document.createElement('canvas');p.w=im.width;p.h=im.height;c.width=im.width*k;c.height=124;c.getContext('2d').drawImage(im,0,0,c.width,124);im.close();p.th=c.toDataURL('image/jpeg',.7);strip()}catch{}}
@@ -162,24 +182,36 @@ async function add(files){
 let engineState='',worker=null,ready=null,want=null,running=false,calls=new Map(),seq=0,sceneOf='',loaded=null,idle=0;
 const ask=(type,a={},t=[])=>new Promise((ok,no)=>{const id=++seq;calls.set(id,[ok,no]);worker.postMessage({id,type,...a},t)});
 function engine(){return ready??=(async()=>{
- worker=new Worker('engine.js',{type:'module'});worker.onmessage=e=>{const c=calls.get(e.data.id);calls.delete(e.data.id);e.data.error?c[1](new Error(e.data.error)):c[0](e.data.r)};worker.onerror=e=>{for(const c of calls.values())c[1](new Error(e.message||'worker'));calls.clear()};
+ worker=new Worker('engine.js',{type:'module'});worker.onmessage=e=>{const c=calls.get(e.data.id);if(!c)return;calls.delete(e.data.id);e.data.error?c[1](new Error(e.data.error)):c[0](e.data.r)};worker.onerror=e=>{for(const c of calls.values())c[1](new Error(e.message||'worker'));calls.clear()};
  const files=['model/depth0.bin','model/depth1.bin','model/ort.wasm'],total=46963117;let got=0;
  const parts=await Promise.all(files.map(async f=>{const r=await fetch(f);if(!r.ok)throw new Error(f);const rd=r.body.getReader(),a=[];for(;;){const{done,value}=await rd.read();if(done)break;a.push(value);got+=value.length;engineState=`Loading the depth tool, ${Math.min(99,Math.round(got/total*100))}%`;$('msg').textContent=engineState;$('wait').hidden=false;$('wait').firstChild.style.width=got/total*100+'%'}return new Blob(a).arrayBuffer()}));
  const model=await new Blob([parts[0],parts[1]]).arrayBuffer();engineState='Starting the depth tool…';$('msg').textContent=engineState;$('wait').className='busy';
  await ask('init',{model,wasm:parts[2]},[model,parts[2]]);engineState=''})()}
 function use(p,im){R.load(im);p.w=im.width;p.h=im.height;im.close();loaded=p;R.m=null}
 // Which move the settings ask for, as a key that also names the result
-const key=p=>{const c=Lens.camera(p.w,p.h,p.set);return c&&JSON.stringify([c.ratio.toFixed(4),p.set.pivot,c.g.toFixed(4),c.f.toFixed(5),c.dir.map(v=>v.toFixed(4)),Object.values(c.view).map(v=>v.toFixed(4)),p.set.curve,p.set.curve2,p.set.edge])};
+const key=p=>{const c=Lens.camera(p.w,p.h,p.set);return c&&JSON.stringify([c.ratio.toFixed(4),p.set.pivot,c.g.toFixed(4),c.f.toFixed(5),c.dir.map(v=>v.toFixed(4)),Object.values(c.view).map(v=>v.toFixed(4)),p.set.curve,p.set.curve2,p.set.edge,(p.angles||[]).map(a=>a.id+'.'+a.rev)])};
 function moved(p){const k=key(p);if(!k)return null;if(p.mv?.key!==k||!p.mv.gen)request();return p.mv?.key===k?p.mv:p.mv&&near(p)?p.mv:null}
 const near=p=>p.mv.ratio===Lens.camera(p.w,p.h,p.set).ratio;
 async function scene(p,c){
  if(!p.depth){engineState='Measuring depth…';$('msg').textContent=engineState;const f=Lens.frame(p.w,p.h,{...Lens.defaults,f35:p.set.f35,focal:p.set.f35},p.set.f35);R.draw(f,'mirror',518,518);const px=R.pixels(),o=new Uint8Array(px.length);for(let y=0;y<518;y++)o.set(px.subarray((517-y)*2072,(518-y)*2072),y*2072);paint();p.id=++seq;p.depth=(await ask('depth',{px:o})).depth;engineState=''}
  const id=[p.id,c.g.toFixed(4),p.set.curve,p.set.curve2,p.set.pitch].join();if(sceneOf===id)return;
  const L=1100/Math.max(p.w,p.h),w=Math.round(p.w*L),h=Math.round(p.h*L),s={...p.set,pitch:0,roll:0,relax:0,shiftX:0,shiftY:0,shape:'photo',fmt:'35'},F=Lens.frame(p.w,p.h,s,p.set.f35/c.g);
- R.draw(F,'mirror',w,h);const rgb=R.pixels();paint();const r=await ask('scene',{depth:p.depth,rgb,w,h,F,g:c.g,horizon:c.horizon});sceneOf=id;p.how=r.how;
+ R.draw(F,'mirror',w,h);const rgb=R.pixels();paint();const r=await ask('scene',{up:true,depth:p.depth,rgb,w,h,F,g:c.g,horizon:c.horizon});sceneOf=id;p.how=r.how;
  if(r.focal&&!p.known){const f=Math.round(r.focal*c.g*p.w*Lens.D35/Math.hypot(p.w,p.h)*2)/2;if(f>9&&f<120){const same=p.set.focal===Math.round(p.set.f35*Lens.diag(Lens.format(p.set.fmt))/Lens.D35);p.set.f35=p.f0=f;p.known=true;if(same)p.set.focal=Math.round(f*Lens.diag(Lens.format(p.set.fmt))/Lens.D35);p.src='Not in the file, so worked out from the corners of the room. Change it if you know better.';p.hist=[JSON.stringify(p.set)]}}}
-async function build(p,gen,size){await engine();let c=Lens.camera(p.w,p.h,p.set);if(!c)return;await scene(p,c);c=Lens.camera(p.w,p.h,p.set);if(!c)return;const k=key(p),g=gen&&!['white','black','mirror'].includes(p.set.edge);
- const r=await ask('map',{ratio:c.ratio,pivot:p.set.pivot,f:c.f,dir:c.dir,view:c.view,size,gen:g});p.mv={key:k,ratio:c.ratio,m:r.m,made:r.made,gen}}
+async function build(p,gen,size){await engine();let c=Lens.camera(p.w,p.h,p.set);if(!c)return;await scene(p,c);c=Lens.camera(p.w,p.h,p.set);if(!c)return;const k=key(p),g=gen&&!['white','black','mirror'].includes(p.set.edge),use=g?await angles(p):[];
+ const r=await ask('map',{use,ratio:c.ratio,pivot:p.set.pivot,f:c.f,dir:c.dir,view:c.view,size,gen:g});p.mv={key:k,ratio:c.ratio,m:r.m,made:r.made,real:r.real,gen}}
+// Other photos of the room: measure each once, then place it against the current photo
+async function angles(p){const A=p.angles||[];
+ for(const[i,a]of A.entries()){if(a.bad)continue;const n=`${LET[i]} (${i+1} of ${A.length})`,say=t=>{engineState=t;$('msg').textContent=t};
+  if(!a.ready){say(`Measuring photo ${n}…`);try{const im=await decode(a);a.w=im.width;a.h=im.height;const L=1100/Math.max(a.w,a.h),w=Math.round(a.w*L),h=Math.round(a.h*L),px=(W,H)=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(im,0,0,W,H);return x.getImageData(0,0,W,H).data};
+    const small=px(518,518),rgb=px(w,h);R.angle(a.id,im);im.close();const{depth}=await ask('depth',{px:small}),f35=a.f35||24,F=Lens.frame(a.w,a.h,{...Lens.defaults,f35,focal:f35},f35);
+    await ask('angle',{aid:a.id,depth,rgb,w,h,F,g:1,horizon:0,f:a.f35?a.f35/Lens.D35*Math.hypot(a.w,a.h)/a.w:null});a.ready=true}catch(e){console.error(e);a.bad=true;a.state='Can’t be opened. Use a JPEG or PNG.';alist();continue}}
+  if(!R.has(a.id)){const im=await decode(a);R.angle(a.id,im);im.close()}
+  const at=sceneOf+'|'+p.set.f35+'|'+a.rev;if(a.at!==at){say(`Matching photo ${n}…`);const me=plan(p).main,hint=a.arrow?.by==='you'?(a.arrow.h-me.h)*Math.PI/180:null,r=await ask('match',{aid:a.id,f:Lens.camera(p.w,p.h,p.set).f,hint});a.at=at;a.points=r.points;
+   if(r.points&&a.arrow?.by!=='you')a.arrow={x:clamp(me.x+(r.at[0]*Math.cos(me.h*RD)-r.at[2]*-Math.sin(me.h*RD))*62,16,304),y:clamp(me.y-(r.at[2]*Math.cos(me.h*RD)-r.at[0]*Math.sin(me.h*RD))*62,34,222),h:(me.h+r.turn+360)%360,by:'app'};else if(!r.points&&a.arrow?.by==='app')a.arrow=null}}
+ engineState='';const ok=A.filter(a=>a.points&&!a.bad).sort((a,b)=>b.points-a.points).slice(0,3);
+ for(const a of A)if(!a.bad)a.state=!a.points?(a.arrow?.by==='you'?'Not enough of the same objects in view':'No match yet. Draw its arrow below to help.'):ok.includes(a)?'Matched and in use':'Matched, kept as a spare';
+ if(p===cur)alist();return ok.map(a=>a.id)}
 let failed=false;
 function request(){want=cur;clearTimeout(idle);if(!running&&!busy&&!failed)idle=setTimeout(run,30)}
 async function run(){if(running||!want||busy)return;running=true;const p=want;
@@ -189,6 +221,48 @@ async function run(){if(running||!want||busy)return;running=true;const p=want;
  running=false;$('wait').hidden=true;if(cur&&!busy){paint()}}
 async function settle(p){while(running)await new Promise(r=>setTimeout(r,60));if(failed||!Lens.camera(p.w,p.h,p.set))return null;if(p.mv?.key!==key(p)||!p.mv.gen){$('msg').textContent='Generating missing areas…';$('wait').hidden=false;await build(p,true,1400);$('wait').hidden=true}const m=p.mv.m;if(p!==cur)p.mv=null;return m}
 async function pick(p){const q=cur;try{await engine();const c=Lens.camera(q.w,q.h,q.set)||{g:1,horizon:0};await scene(q,c);const r=await ask('rank',{x:.5+(p.x-.5)/c.g,y:.5+(p.y-.5)/c.g});if(cur===q)change({pivot:r.rank})}catch(e){console.error(e)}paint()}
+
+// Other angles: list, folder gallery and room plan
+const LET='ABCDEFGHIJ',RD=Math.PI/180,FACES=[['Straight ahead','Ahead and right','Right','Back and right','Back toward the camera','Back and left','Left','Ahead and left'],['North','North-east','East','South-east','South','South-west','West','North-west']];
+let folder=[],picked=new Set(),listed=[],chosen=null,draw=null;
+const plan=p=>p.plan??={mode:0,main:{x:160,y:165,h:0}};
+const again=()=>{note='';alist();paint()};
+async function addAngles(files){if(!cur||!files.length)return;cur.angles??=[];const p=cur,room=8-p.angles.length;note=files.length>room?'Up to 8 other angles can be added to a photo.':'';
+ for(const f of files.slice(0,Math.max(0,room))){const e=Lens.exif(await f.slice(0,262144).arrayBuffer()),a={id:'a'+(++seq),rev:0,name:f.name,blob:f,f35:e.f35||null,state:'Waiting'};p.angles.push(a);small(f,84).then(u=>{a.th=u;if(cur===p)alist()}).catch(()=>{})}
+ chosen=p.angles.at(-1)||null;const n=note;alist();if(!p.set.move&&p.set.edge!=='generate')note='Turn on Move camera to use the other angles.';else note=n;paint()}
+async function small(f,h){let im;try{im=await createImageBitmap(f,{imageOrientation:'from-image',resizeHeight:h*2,resizeQuality:'medium'})}catch{im=await createImageBitmap(f)}const c=document.createElement('canvas');c.height=h*2;c.width=Math.round(im.width*h*2/im.height);c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();return c.toDataURL('image/jpeg',.75)}
+function alist(){const A=cur?.angles||[];if(chosen&&chosen!==cur&&!A.includes(chosen))chosen=A[0]||null;$('areset').disabled=!A.length;$('ahelp').hidden=A.length>0;$('planbox').hidden=!A.length;$('aback').hidden=!folder.length;
+ $('alist').innerHTML=A.map((a,i)=>`<div class="ang${a===chosen?' on':''}"><button data-a="${i}" aria-pressed="${a===chosen}" aria-label="Choose photo ${LET[i]} to draw its arrow">${LET[i]}</button><img src="${a.th||'data:,'}" alt=""><div><b title="${esc(a.name)}">${esc(a.name)}</b><span>${esc(a.state)}</span></div><button class="rs" data-x="${i}" aria-label="Remove ${esc(a.name)}">Remove</button></div>`).join('');if(A.length)drawPlan()}
+function drawPlan(){const P=plan(cur),A=cur.angles,N=P.mode?['N','E','S','W']:['Far','Right','Near','Left'],arrow=(a,c,t,on)=>{const x=a.x+Math.sin(a.h*RD)*44,y=a.y-Math.cos(a.h*RD)*44,l=(s)=>`${x-Math.sin((a.h+s)*RD)*13} ${y+Math.cos((a.h+s)*RD)*13}`;return`<g stroke="${c}" stroke-width="${on?5:3}" fill="none" stroke-linecap="round"><path d="M${a.x} ${a.y}L${x} ${y}M${l(28)}L${x} ${y}L${l(-28)}"/><circle cx="${a.x}" cy="${a.y}" r="5" fill="${c}"/></g><text class="n" x="${a.x+(t.length>1?-9:9)}" y="${a.y+(t.length>1?2:12)}" text-anchor="${t.length>1?'end':'start'}">${t}</text>`};
+ $('plan').innerHTML=`<rect x="26" y="24" width="268" height="212" fill="none" stroke="var(--dim)" stroke-width="2"/><text x="160" y="17" text-anchor="middle">${N[0]}</text><text x="160" y="254" text-anchor="middle">${N[2]}</text><text x="${P.mode?8:3}" y="134" ${P.mode?'':'transform="rotate(-90 13 130)"'}>${N[3]}</text><text x="${P.mode?300:293}" y="134" ${P.mode?'':'transform="rotate(90 307 130)"'}>${N[1]}</text>`+arrow(P.main,'var(--red)','This photo',chosen===cur)+A.map((a,i)=>a.arrow?arrow(a.arrow,'var(--ink)',LET[i],a===chosen):'').join('');
+ $('pm0').setAttribute('aria-pressed',!P.mode);$('pm1').setAttribute('aria-pressed',!!P.mode);const isMain=!chosen||chosen===cur,ar=isMain?P.main:chosen.arrow;
+ $('pwho').innerHTML=`<select id="pwhich" aria-label="Photo to point" style="width:100%;margin-bottom:8px"><option value="m"${isMain?' selected':''}>This photo faces</option>${A.map((a,i)=>`<option value="${i}"${a===chosen?' selected':''}>Photo ${LET[i]} faces</option>`).join('')}</select>`;
+ $('pwhich').onchange=e=>{chosen=e.target.value==='m'?cur:A[e.target.value];alist()};
+ $('pface').innerHTML=(isMain?'':'<option value="">Let the app work it out</option>')+FACES[P.mode].map((f,i)=>`<option value="${i*45}"${ar&&(isMain||ar.by==='you')&&Math.round(ar.h/45)%8===i?' selected':''}>${f}</option>`).join('');
+ $('preset').disabled=P.main.h===0&&P.main.x===160&&P.main.y===165&&!A.some(a=>a.arrow?.by==='you')}
+function point(o){const P=plan(cur);if(!chosen||chosen===cur){P.main={...P.main,...o};for(const a of cur.angles)if(a.arrow){if(a.arrow.by==='app')a.arrow=null;a.rev++}}else{chosen.arrow=o?{...(chosen.arrow||{x:160,y:130}),...o,by:'you'}:null;chosen.rev++;chosen.state='Waiting'}again()}
+$('aadd').onclick=()=>cur&&$('afile').click();$('afile').onchange=e=>{addAngles([...e.target.files]);e.target.value=''};
+$('afolder').onclick=()=>cur&&$('adir').click();if(!('webkitdirectory'in $('adir')))$('afolder').hidden=true;
+const isPic=f=>/\.(jpe?g|png|webp|avif)$/i.test(f.name)&&!f.name.startsWith('.');
+$('adir').onchange=e=>{const all=[...e.target.files];e.target.value='';folder=all.filter(isPic).sort((a,b)=>a.webkitRelativePath.localeCompare(b.webkitRelativePath,undefined,{numeric:true}));if(folder.length)gallery();else{note=all.length?'That folder has no JPEG, PNG or WebP photos. RAW and TIFF files need exporting first.':'That folder is empty.';paint()}};
+$('aback').onclick=()=>gallery();
+let thumbs=new WeakMap(),line=[],busyT=0;const nextT=()=>{while(busyT<3&&line.length){const b=line.shift(),f=listed[b.dataset.g];if(!b.isConnected||!f)continue;busyT++;(thumbs.has(f)?Promise.resolve(thumbs.get(f)):small(f,120)).then(u=>{thumbs.set(f,u);b.firstChild.style.backgroundImage=`url(${u})`}).catch(()=>{b.disabled=true;b.lastChild.textContent+=' (can’t open)'}).finally(()=>{busyT--;nextT()})}};
+const seenT=new IntersectionObserver(E=>{for(const e of E)if(e.isIntersecting){seenT.unobserve(e.target);line.push(e.target)}nextT()},{root:$('gg'),rootMargin:'200px'});
+function gallery(){picked=new Set();$('gfind').value='';$('gal').showModal();tiles()}
+function tiles(){const q=$('gfind').value.trim().toLowerCase(),have=new Set((cur.angles||[]).map(a=>a.name));listed=folder.filter(f=>f.name.toLowerCase().includes(q));line=[];$('gg').innerHTML=listed.length?listed.map((f,i)=>`<button data-g="${i}" aria-pressed="${picked.has(f)}" title="${esc(f.webkitRelativePath||f.name)}"><i></i><span>${esc(f.name)}${have.has(f.name)?', already added':f.name===cur.name?', this photo':''}</span></button>`).join(''):'<p>No photos have that name.</p>';for(const b of $('gg').querySelectorAll('button'))seenT.observe(b);count()}
+const count=()=>{$('gyes').disabled=!picked.size;$('gyes').textContent=picked.size?`Add ${picked.size} photo${picked.size>1?'s':''}`:'Add'};
+$('gg').onclick=e=>{const b=e.target.closest('button');if(!b)return;const f=listed[b.dataset.g];picked.has(f)?picked.delete(f):picked.add(f);b.setAttribute('aria-pressed',picked.has(f));count()};
+$('gfind').oninput=tiles;$('gno').onclick=()=>$('gal').close();$('gyes').onclick=()=>{$('gal').close();addAngles([...picked])};
+const drop=a=>{worker?.postMessage({id:0,type:'forget',aid:a.id})};
+$('alist').onclick=e=>{const b=e.target.closest('button');if(!b||busy)return;if(b.dataset.x){const[a]=cur.angles.splice(b.dataset.x,1);drop(a);again()}else{chosen=cur.angles[b.dataset.a];alist()}};
+$('areset').onclick=()=>{if(busy||!cur?.angles)return;cur.angles.forEach(drop);cur.angles=[];cur.plan=null;chosen=null;again()};
+$('preset').onclick=()=>{const m=plan(cur).mode;cur.plan={mode:m,main:{x:160,y:165,h:0}};for(const a of cur.angles){a.arrow=null;a.rev++;a.state='Waiting'}again()};
+for(const m of[0,1])$('pm'+m).onclick=()=>{plan(cur).mode=m;drawPlan()};
+$('pface').onchange=e=>point(e.target.value===''?null:{h:+e.target.value});
+const onPlan=e=>{const b=$('plan').getBoundingClientRect();return{x:clamp((e.clientX-b.left)/b.width*320,6,314),y:clamp((e.clientY-b.top)/b.height*260,6,254)}};
+$('plan').onpointerdown=e=>{if(busy)return;draw={a:onPlan(e)};$('plan').setPointerCapture(e.pointerId)};
+$('plan').onpointermove=e=>{if(!draw)return;const p=onPlan(e),a=draw.a;if(Math.hypot(p.x-a.x,p.y-a.y)<14)return;draw.h=(Math.atan2(p.x-a.x,a.y-p.y)/RD+360)%360;$('plan').querySelector('.tmp')?.remove();$('plan').insertAdjacentHTML('beforeend',`<path class="tmp" d="M${a.x} ${a.y}L${p.x} ${p.y}" stroke="var(--red)" stroke-width="4" stroke-dasharray="7 6" stroke-linecap="round"/>`)};
+$('plan').onpointerup=()=>{const d=draw;draw=null;if(d?.h!==undefined)point({x:d.a.x,y:d.a.y,h:d.h})};$('plan').onpointercancel=()=>{draw=null;drawPlan()};
 
 // events
 $('open').onclick=()=>$('file').click();$('file').onchange=e=>{add([...e.target.files]);e.target.value=''};

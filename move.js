@@ -145,11 +145,17 @@ const Move = (() => {
   /* Draws the scene from the new position. n: nearness including the calibration constant, w x h over the photo.
      cam: {f: photo focal, t: distance moved back, dir: [x,y,z] unit direction}. view: {x0,y0,x1,y1,w,h} window in new-camera
      coordinates, in photo widths at the photo's focal length. Returns, per window pixel, where to look in the photo. */
-  function project(n, w, h, asp, cam, view, lb) {
+  function project(n, w, h, asp, cam, view, lb, pose, n0 = 1) {
     const { w: W, h: H } = view, map = new Float32Array(W * H * 2).fill(NaN), near = new Float32Array(W * H), U = new Float32Array(w * h), V = new Float32Array(w * h), Q = new Float32Array(w * h);
     const kx = W / (view.x1 - view.x0), ky = H / (view.y1 - view.y0), [tx, ty, tz] = cam.dir.map(v => v * cam.t);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, px = (x + .5) / w - .5, py = ((y + .5) / h - .5) * asp, k = 1 + tz * n[i];
+      const i = y * w + x, px = (x + .5) / w - .5, py = ((y + .5) / h - .5) * asp;
+      if (pose) { // another photo: bring its point into the main photo's space first
+        if (n[i] <= 0) { Q[i] = -1; continue; }
+        const d = 1 / n[i], a = px / pose.f * d - pose.t[0], b = (py - pose.cy) / pose.f * d - pose.t[1], c = d - pose.t[2], q = pose.r, Z = q[2] * a + q[5] * b + q[8] * c + tz; if (Z * n0 < .02) { Q[i] = -1; continue; }
+        U[i] = (cam.f * (q[0] * a + q[3] * b + q[6] * c + tx) / Z - view.x0) * kx - .5; V[i] = (cam.f * (q[1] * a + q[4] * b + q[7] * c - ty) / Z - view.y0) * ky - .5; Q[i] = 1 / Z; continue;
+      }
+      const k = 1 + tz * n[i];
       if (k < .03 || n[i] <= 0) { Q[i] = -1; continue; }
       U[i] = ((px + cam.f * tx * n[i]) / k - view.x0) * kx - .5; V[i] = ((py - cam.f * ty * n[i]) / k - view.y0) * ky - .5; Q[i] = n[i] / k;
     }
@@ -166,7 +172,7 @@ const Move = (() => {
     const cut = 60 / w;
     for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
       const a = y * w + x, b = a + 1, c = a + w, d = c + 1, hi = Math.max(n[a], n[b], n[c], n[d]);
-      if (hi - Math.min(n[a], n[b], n[c], n[d]) > cut * hi || (cam.t && lb && (lb.rim[a] || lb.rim[b] || lb.rim[c] || lb.rim[d])) || Q[a] < 0 || Q[b] < 0 || Q[c] < 0 || Q[d] < 0) continue;
+      if (hi - Math.min(n[a], n[b], n[c], n[d]) > cut * hi || ((cam.t || pose) && lb && (lb.rim[a] || lb.rim[b] || lb.rim[c] || lb.rim[d])) || Q[a] < 0 || Q[b] < 0 || Q[c] < 0 || Q[d] < 0) continue;
       tri(a, b, c); tri(b, d, c);
     }
     // One-pixel cracks and lone specks are noise, not gaps.
@@ -176,12 +182,45 @@ const Move = (() => {
       if (!ok(i) && c >= 6) { map[i * 2] = map[s * 2]; map[i * 2 + 1] = map[s * 2 + 1]; near[i] = near[s]; }
       else if (ok(i) && c <= 2) { map[i * 2] = NaN; near[i] = 0; }
     }
-    return { map, near, tint: new Float32Array(W * H * 3), made: new Uint8Array(W * H), w: W, h: H };
+    return { map, near, tint: new Float32Array(W * H * 3), made: new Uint8Array(W * H), src: new Uint8Array(W * H), lab: new Int8Array(W * H).fill(-1), w: W, h: H };
+  }
+
+  /* Fills gaps with real pixels from other photos of the room. helpers: [{pr, photo, w, h}], best first, each already
+     projected into the same window. Only takes what the main photo could not see. Returns the share of the picture filled. */
+  function merge(pr, photo, n, w, h, asp, P, b, cam, view, helpers) {
+    const { map, near, tint, src, lab, w: W, h: H } = pr, N = W * H, T = [cam.dir[0] * cam.t, -cam.dir[1] * cam.t, cam.dir[2] * cam.t], f = cam.f, ok = i => map[i * 2] === map[i * 2];
+    const gap = new Uint8Array(N); for (let i = 0; i < N; i++) gap[i] = ok(i) ? 0 : 1;
+    const px = (a, aw, ah, m, i) => (Math.max(0, Math.min(ah - 1, m[i * 2 + 1] * ah | 0)) * aw + Math.max(0, Math.min(aw - 1, m[i * 2] * aw | 0))) * 3;
+    let total = 0;
+    helpers.forEach((o, k) => {
+      const q = o.pr, C = 24, cw = Math.ceil(W / C), ch = Math.ceil(H / C), sum = new Float32Array(cw * ch * 4), all = [0, 0, 0, 0];
+      // Light and colour: compare the two photos wherever both show the same surface, tile by tile.
+      for (let i = 0; i < N; i += 2) if (!gap[i] && q.near[i] > 0 && Math.abs(q.near[i] / near[i] - 1) < .1) { const a = px(photo, w, h, map, i), c = px(o.photo, o.w, o.h, q.map, i), j = ((i / W | 0) / C | 0) * cw + ((i % W) / C | 0), d = [photo[a] - o.photo[c], photo[a + 1] - o.photo[c + 1], photo[a + 2] - o.photo[c + 2]], g = 1 / (1 + (Math.hypot(...d) / 60) ** 2); for (let e = 0; e < 3; e++) { sum[j * 4 + e] += d[e] * g; all[e] += d[e] * g; } sum[j * 4 + 3] += g; all[3] += g; }
+      const mean = all[3] ? all.map(v => v / all[3]) : [0, 0, 0], off = new Float32Array(cw * ch * 3);
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let t = 25, c = mean.slice(0, 3).map(v => v * 25); for (let v = -7; v <= 7; v++) for (let u = -7; u <= 7; u++) { const X = x + u, Y = y + v; if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue; const j = (Y * cw + X) * 4, e = 1 / (1 + (u * u + v * v) ** 1.3); t += sum[j + 3] * e; for (let z = 0; z < 3; z++) c[z] += sum[j + z] * e; } for (let z = 0; z < 3; z++) off[(y * cw + x) * 3 + z] = c[z] / t; }
+      const take = new Uint8Array(N);
+      for (let i = 0; i < N; i++) if (gap[i] && !src[i] && q.near[i] > 0) {
+        // Where would this point be in the main photo? Skip it if the main photo shows that very surface, or something behind it.
+        const x = view.x0 + (i % W + .5) / W * (view.x1 - view.x0), y = view.y0 + ((i / W | 0) + .5) / H * (view.y1 - view.y0), d = 1 / q.near[i], X = x / f * d - T[0], Y = y / f * d - T[1], Z = d - T[2]; let good = 1;
+        if (Z > 0) { const u = f * X / Z + .5, v = f * Y / Z / asp + .5; if (u > .002 && v > .002 && u < .998 && v < .998) { const m = n[(v * h | 0) * w + (u * w | 0)]; if (m > 0 && 1 / Z > m * .93) good = 0; } }
+        take[i] = good;
+      }
+      // keep solid areas, drop specks
+      const seen = new Uint8Array(N); for (let s = 0; s < N; s++) if (take[s] && !seen[s]) { const a = [s]; seen[s] = 1; for (let e = 0; e < a.length; e++) { const i = a[e], x = i % W; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N && take[j] && !seen[j]) { seen[j] = 1; a.push(j); } } if (a.length < 60) for (const i of a) take[i] = 0; }
+      for (let i = 0; i < N; i++) if (take[i]) {
+        src[i] = k + 1; map[i * 2] = q.map[i * 2]; map[i * 2 + 1] = q.map[i * 2 + 1]; near[i] = q.near[i]; total++;
+        const gx = Math.max(0, Math.min(cw - 1.001, (i % W) / C - .5)), gy = Math.max(0, Math.min(ch - 1.001, (i / W | 0) / C - .5)), a = gx | 0, c = gy | 0, e = gx - a, g = gy - c, a1 = Math.min(cw - 1, a + 1), c1 = Math.min(ch - 1, c + 1);
+        for (let z = 0; z < 3; z++) tint[i * 3 + z] = Math.max(-80, Math.min(80, (off[(c * cw + a) * 3 + z] * (1 - e) + off[(c * cw + a1) * 3 + z] * e) * (1 - g) + (off[(c1 * cw + a) * 3 + z] * (1 - e) + off[(c1 * cw + a1) * 3 + z] * e) * g));
+        const x = view.x0 + (i % W + .5) / W * (view.x1 - view.x0), y = view.y0 + ((i / W | 0) + .5) / H * (view.y1 - view.y0), d = 1 / near[i], X = x / f * d - T[0], Y = y / f * d - T[1], Z = d - T[2];
+        if (Z > 0) { let best = .04; P.list.forEach((p, l) => { const e = Math.abs((p.c[0] * f * X / Z + p.c[1] * f * Y / Z + p.c[2] + b) * Z - 1); if (e < best) { best = e; lab[i] = l; } }); }
+      }
+    });
+    return total / N;
   }
 
   /* Extends floors, walls and ceilings into the gaps by sliding a copy along the surface itself, so boards and joints
      keep their perspective. photo: rgb on the same w x h grid as n. b: calibration constant. */
-  function extend(pr, photo, n, w, h, asp, P, b, cam, view, lb, size = 420) {
+  function extend(pr, photo, n, w, h, asp, P, b, cam, view, lb, now, size = 420) {
     const { map, near, tint, made, w: MW, h: MH } = pr, k = Math.max(1, Math.max(MW, MH) / size), W = Math.round(MW / k), H = Math.round(MH / k), N = W * H, r = rng(4242), f = cam.f, L = P.list;
     const T = [cam.dir[0] * cam.t, -cam.dir[1] * cam.t, cam.dir[2] * cam.t], nrm = L.map(p => [p.c[0] * f, p.c[1] * f, p.c[2] + b]), far = nrm.map(q => 1 + q[0] * T[0] + q[1] * T[1] + q[2] * T[2]);
     const good = i => map[i * 2] === map[i * 2], big = (x, y) => Math.min(MH - 1, (y + .5) * k | 0) * MW + Math.min(MW - 1, (x + .5) * k | 0);
@@ -199,7 +238,7 @@ const Move = (() => {
     // photo position of a point, if the photo really shows surface group g there
     const see = (p, g) => { if (p[2] < 1e-4) return null; const x = f * p[0] / p[2] + .5, y = f * p[1] / p[2] / asp + .5; if (x < .003 || y < .003 || x > .997 || y > .997) return null; const i = (y * h | 0) * w + (x * w | 0); if (odd[i] || Math.abs(n[i] * p[2] - 1) > .035 || !pure[Math.min(P.h - 1, y * P.h | 0) * P.w + Math.min(P.w - 1, x * P.w | 0)]) return null; const l = labAt(x, y); return l >= 0 && L[l].group === g ? [x, y, i] : null; };
     const gap = new Uint8Array(N), lab = new Int8Array(N).fill(-1);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = big(x, y); if (!good(i)) gap[y * W + x] = 1; else lab[y * W + x] = labAt(map[i * 2], map[i * 2 + 1]); }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = big(x, y); if (!good(i)) gap[y * W + x] = 1; else lab[y * W + x] = pr.src[i] ? pr.lab[i] : labAt(map[i * 2], map[i * 2 + 1]); }
     const want = new Int8Array(N).fill(-1), dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x; if (!gap[i]) continue; let win = 9e9, wl = -1; const seen = [], met = [];
@@ -216,21 +255,22 @@ const Move = (() => {
       if (area.length < 40) continue;
       const mark = new Set(); for (const i of area) for (let v = -5; v <= 5; v++) for (let u = -5; u <= 5; u++) { const X = i % W + u, Y = (i / W | 0) + v, j = Y * W + X; if (X >= 0 && Y >= 0 && X < W && Y < H && !gap[j] && lab[j] >= 0 && L[lab[j]].group === g && !mark.has(j)) { mark.add(j); const p = hit(q, (X + .5) / W, (Y + .5) / H); if (p) ring.push([j, p]); } }
       if (ring.length < 12) continue;
-      const col = j => { const m = big(j % W, j / W | 0), i = Math.min(h - 1, map[m * 2 + 1] * h | 0) * w + Math.min(w - 1, map[m * 2] * w | 0); return i * 3; };
+      const col = j => big(j % W, j / W | 0) * 3;
       let left = area.map(i => [i, hit(q, (i % W + .5) / W, ((i / W | 0) + .5) / H)]).filter(a => a[1]);
       for (let round = 0; round < 8 && left.length > Math.max(12, area.length * .008); round++) {
         const some = Array.from({ length: Math.min(160, left.length) }, () => left[r() * left.length | 0]), rs = Array.from({ length: Math.min(140, ring.length) }, () => ring[r() * ring.length | 0]);
         let best = 1e9, bs = null; const mv = (p, t) => [p[0] + t[0], p[1] + t[1], p[2] + t[2]];
         const test = t => {
           let c = 0, zoom = 0; for (const [, p] of some) { const e = mv(p, t); if (see(e, g)) { c++; zoom += Math.max(0, Math.log(e[2] / (p[2] + T[2])) - .1); } } if (c < 12) return; c /= some.length; zoom /= c * some.length;
-          let D = 0, m = 0, e1 = [0, 0, 0]; const ds = []; for (const [j, p] of rs) { const e = see(mv(p, t), g); if (!e) continue; const a = col(j), z = e[2] * 3; const d = [photo[a] - photo[z], photo[a + 1] - photo[z + 1], photo[a + 2] - photo[z + 2]]; ds.push(d); m++; for (let o = 0; o < 3; o++) e1[o] += d[o]; }
+          let D = 0, m = 0, e1 = [0, 0, 0]; const ds = []; for (const [j, p] of rs) { const e = see(mv(p, t), g); if (!e) continue; const a = col(j), z = e[2] * 3; const d = [now[a] - photo[z], now[a + 1] - photo[z + 1], now[a + 2] - photo[z + 2]]; ds.push(d); m++; for (let o = 0; o < 3; o++) e1[o] += d[o]; }
           if (m < rs.length * .25 || m < 8) return; for (const d of ds) D += Math.abs(d[0] - e1[0] / m) + Math.abs(d[1] - e1[1] / m) + Math.abs(d[2] - e1[2] / m); D /= m;
           const s = D + .35 * (Math.abs(e1[0]) + Math.abs(e1[1]) + Math.abs(e1[2])) / m + 90 * (1 - c) + 45 * zoom; if (s < best) { best = s; bs = t; }
         };
         for (let a = 0; a < 500; a++) { const p = some[r() * some.length | 0][1], x = r() * w | 0, y = r() * h | 0, l = labAt(x / w, y / h); if (l < 0 || L[l].group !== g) continue; const m = nrm[q], X = ((x + .5) / w - .5) / f, Y = ((y + .5) / h - .5) * asp / f, e = m[0] * X + m[1] * Y + m[2]; if (e < 1e-6) continue; test([X / e - p[0], Y / e - p[1], 1 / e - p[2]]); }
         if (!bs) break;
         for (let a = 0; a < 200; a++) { const m = nrm[q], z = left[0][1][2] * .08 * Math.pow(.98, a), d = [0, 0, 0].map(() => (r() * 2 - 1) * z), e = (d[0] * m[0] + d[1] * m[1] + d[2] * m[2]) / (m[0] ** 2 + m[1] ** 2 + m[2] ** 2); test(bs.map((v, o) => v + d[o] - m[o] * e)); }
-        const id = slides.length, joins = []; for (const [j, p] of ring) { const e = see(mv(p, bs), g); if (e && joins.length < 400 && r() < 400 / ring.length) { const a = col(j), z = e[2] * 3; joins.push([j % W, j / W | 0, photo[a] - photo[z], photo[a + 1] - photo[z + 1], photo[a + 2] - photo[z + 2]]); } }
+        const id = slides.length, joins = []; for (const [j, p] of ring) { const e = see(mv(p, bs), g); if (e && joins.length < 400 && r() < 400 / ring.length) { const a = col(j), z = e[2] * 3; joins.push([j % W, j / W | 0, now[a] - photo[z], now[a + 1] - photo[z + 1], now[a + 2] - photo[z + 2]]); } }
+        if (joins.length > 5) { const md = [2, 3, 4].map(o => joins.map(v => v[o]).sort((a, b) => a - b)[joins.length >> 1]), same = joins.filter(v => Math.hypot(v[2] - md[0], v[3] - md[1], v[4] - md[2]) < 38); if (same.length > 3) joins.splice(0, joins.length, ...same); if (Math.hypot(...md) > 42) for (const v of joins) v[2] = v[3] = v[4] = 0; } // ignore a rug or shadow at the join
         slides.push({ q, g, t: bs, joins }); const rest = []; for (const a of left) if (see(mv(a[1], bs), g)) region[a[0]] = id; else rest.push(a); if (rest.length === left.length) break; left = rest;
       }
     }
@@ -254,7 +294,7 @@ const Move = (() => {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let n = 0, a = 0, b = 0, c = 0, z = 0, m = 0; const i = y * W + x;
       for (let v = Math.floor(y * k); v < Math.min(h, Math.max(Math.floor(y * k) + 1, Math.floor((y + 1) * k))); v++) for (let u = Math.floor(x * k); u < Math.min(w, Math.max(Math.floor(x * k) + 1, Math.floor((x + 1) * k))); u++) { const j = v * w + u; m++; if (ok(j)) { n++; a += rgb[j * 3]; b += rgb[j * 3 + 1]; c += rgb[j * 3 + 2]; z += near[j]; } }
-      if (n < m || !m) { hole[i] = 1; count++; } else { C[i * 3] = a / n; C[i * 3 + 1] = b / n; C[i * 3 + 2] = c / n; Z[i] = z / n; const j = Math.min(h - 1, (y + .5) * k | 0) * w + Math.min(w - 1, (x + .5) * k | 0); if (lb && ok(j)) L[i] = lb.full[Math.max(0, Math.min(lb.h - 1, map[j * 2 + 1] * lb.h | 0)) * lb.w + Math.max(0, Math.min(lb.w - 1, map[j * 2] * lb.w | 0))]; }
+      if (n < m || !m) { hole[i] = 1; count++; } else { C[i * 3] = a / n; C[i * 3 + 1] = b / n; C[i * 3 + 2] = c / n; Z[i] = z / n; const j = Math.min(h - 1, (y + .5) * k | 0) * w + Math.min(w - 1, (x + .5) * k | 0); if (lb && ok(j)) L[i] = pr.src[j] ? pr.lab[j] : lb.full[Math.max(0, Math.min(lb.h - 1, map[j * 2 + 1] * lb.h | 0)) * lb.w + Math.max(0, Math.min(lb.w - 1, map[j * 2] * lb.w | 0))]; }
     }
     const add = new Float32Array(N * 3); if (!count) return 0;
     if (count > N * .97) return 0;
@@ -318,19 +358,19 @@ const Move = (() => {
       if (o < 0) for (const j of [-1, 1, -pw, pw]) { const q = Y * pw + X + j; if (q >= 0 && q < nn.length && nn[q] >= 0) { o = nn[q] - j; break; } }
       if (o < 0) continue;
       const u = Math.max(0, Math.min(w - 1, Math.round(x + (o % pw - X) * w / pw))), v = Math.max(0, Math.min(h - 1, Math.round(y + ((o / pw | 0) - Y) * h / ph))), j = v * w + u;
-      if (src[j * 2] === src[j * 2]) { map[i * 2] = src[j * 2]; map[i * 2 + 1] = src[j * 2 + 1]; made[i] = 1; total++; const q = (Math.min(H - 1, y / k | 0) * W + Math.min(W - 1, x / k | 0)) * 3; for (let e = 0; e < 3; e++) tint[i * 3 + e] = t0[j * 3 + e] + add[q + e]; }
+      if (src[j * 2] === src[j * 2]) { map[i * 2] = src[j * 2]; map[i * 2 + 1] = src[j * 2 + 1]; pr.src[i] = pr.src[j]; made[i] = 1; total++; const q = (Math.min(H - 1, y / k | 0) * W + Math.min(W - 1, x / k | 0)) * 3; for (let e = 0; e < 3; e++) tint[i * 3 + e] = t0[j * 3 + e] + add[q + e]; }
     }
     return total / (w * h);
   }
 
     // Colours of the projected view, from the photo on a w x h grid.
-  function paint(pr, photo, w, h) {
+  function paint(pr, photo, w, h, others = []) {
     const { map, tint } = pr, n = pr.w * pr.h, o = new Uint8ClampedArray(n * 3);
-    for (let i = 0; i < n; i++) { const x = map[i * 2]; if (x !== x) continue; const j = Math.max(0, Math.min(h - 1, map[i * 2 + 1] * h | 0)) * w + Math.max(0, Math.min(w - 1, x * w | 0)); for (let k = 0; k < 3; k++) o[i * 3 + k] = photo[j * 3 + k] + tint[i * 3 + k]; }
+    for (let i = 0; i < n; i++) { const x = map[i * 2]; if (x !== x) continue; const p = pr.src[i] ? others[pr.src[i] - 1] : { photo, w, h }, j = Math.max(0, Math.min(p.h - 1, map[i * 2 + 1] * p.h | 0)) * p.w + Math.max(0, Math.min(p.w - 1, x * p.w | 0)); for (let k = 0; k < 3; k++) o[i * 3 + k] = p.photo[j * 3 + k] + tint[i * 3 + k]; }
     return o;
   }
 
-  return { resize, planes, calibrate, flatten, crisp, label, project, extend, fill, paint };
+  return { resize, planes, calibrate, flatten, crisp, label, project, merge, extend, fill, paint };
 })();
 globalThis.Move = Move;
 if (typeof module !== 'undefined') module.exports = Move;
