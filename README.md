@@ -17,6 +17,7 @@ The first camera move downloads about 47 MB (the depth model and its runtime), w
 - **Focal length with a camera move:** the camera moves virtually so the subject keeps its size while the perspective changes, as when you step back and zoom in. "Stay put" crops instead.
 - **Generated areas:** floors, walls and ceilings are extended in correct perspective from the same photo. Smaller gaps are filled with matching pieces. "Show generated" marks them, and a black and white mask can be saved for retouching, for example with Photoshop's Generative Fill.
 - **Other angles:** add other photos of the same room, one by one or from a folder gallery. The app works out where each was taken from and fills hidden areas with their real pixels before generating anything. Up to 8 can be added; the best 3 are used.
+- **AI fill (preview):** a model list and token prices with sample values. Only Built-in works. The others need a server, planned for the web app; the list is `ENGINES` in `index.html`.
 - **Room plan:** draw an arrow for where a photo was taken and what it faces (left/right or north/south) to help when a photo isn't matched by itself.
 - **Formats:** 35mm, 44 x 33 digital, 6 x 4.5, 6 x 6, 6 x 7, 6 x 9, 4 x 5, 5 x 7 and 8 x 10, each with its own common lenses.
 - **Shift:** up to 10% up, down or sideways.
